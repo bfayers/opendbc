@@ -153,15 +153,15 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
     safety.brake_pressed = ((msg->data[3] >> 5) & 0x03U) == 2U;
   }
 
-  // Cruise and Autopark/Summon state
+  // Cruise and Summon state
   if (msg_matches(msg, 0x286U, 0U)) {
-    // Autopark state
-    uint8_t autopark_state = (msg->data[3] >> 1) & 0x0FU;  // DI_autoparkState
-    bool tesla_autopark_now = (autopark_state == 3U) ||  // ACTIVE
-                              (autopark_state == 4U) ||  // COMPLETE
-                              (autopark_state == 9U);    // SELFPARK_STARTED
+    // Summon state
+    uint8_t autopark_state = (msg->data[3] >> 1) & 0x0FU;  // DI_autoparkState (used by Summon, not actually used by autopark)
+    bool tesla_summon_now = (autopark_state == 3U) ||  // ACTIVE
+                            (autopark_state == 4U) ||  // COMPLETE
+                            (autopark_state == 9U);    // SELFPARK_STARTED
 
-    tesla_latch_rising_edge(tesla_autopark_now, &safety.tesla_autopark_prev, &safety.tesla_autopark, safety.cruise_engaged_prev);
+    tesla_latch_rising_edge(tesla_summon_now, &safety.tesla_summon_prev, &safety.tesla_summon, safety.cruise_engaged_prev);
 
     // Cruise state
     uint8_t cruise_state = (msg->data[1] >> 4) & 0x07U;
@@ -170,7 +170,7 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
                           (cruise_state == 4U) ||  // OVERRIDE
                           (cruise_state == 6U) ||  // PRE_FAULT
                           (cruise_state == 7U);    // PRE_CANCEL
-    cruise_engaged = cruise_engaged && !safety.tesla_autopark;
+    cruise_engaged = cruise_engaged && !safety.tesla_summon;
 
     pcm_cruise_check(cruise_engaged);
   }
@@ -188,9 +188,9 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
   // DAS_steeringControl
   if (msg_matches(msg, 0x488U, 2U)) {
     uint8_t steering_control_type = msg->data[2] >> 5;  // DAS_steeringControlType
-    bool tesla_stock_lkas_now = steering_control_type == (uint8_t)tesla_get_steer_ctrl_type(2);  // "LANE_KEEP_ASSIST"
+    bool tesla_stock_steering_control_now = steering_control_type != 0U;  // not "NONE"
 
-    tesla_latch_rising_edge(tesla_stock_lkas_now, &safety.tesla_stock_lkas_prev, &safety.tesla_stock_lkas, safety.controls_allowed || safety.controls_allowed_lateral);
+    tesla_latch_rising_edge(tesla_stock_steering_control_now, &safety.tesla_stock_steering_control_prev, &safety.tesla_stock_steering_control, safety.controls_allowed || safety.controls_allowed_lateral);
   }
 }
 
@@ -218,7 +218,7 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
   bool violation = false;
 
   // Don't send any messages when Autopark is active
-  if (safety.tesla_autopark) {
+  if (safety.tesla_summon) {
     violation = true;
   }
 
@@ -243,7 +243,7 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
       violation = true;
     }
 
-    if (safety.tesla_stock_lkas) {
+    if (safety.tesla_stock_steering_control) {
       // Don't allow any steering commands when stock LKAS is active
       violation = true;
     }
@@ -301,14 +301,14 @@ static bool tesla_fwd_hook(int bus_num, int addr) {
   bool block_msg = false;
 
   if (bus_num == 2) {
-    if (!safety.tesla_autopark) {
+    if (!safety.tesla_summon) {
       // APS_eacMonitor
       if (addr == 0x27d) {
         block_msg = true;
       }
 
       // DAS_steeringControl
-      if ((addr == 0x488) && !safety.tesla_stock_lkas) {
+      if ((addr == 0x488) && !safety.tesla_stock_steering_control) {
         block_msg = true;
       }
 
@@ -362,7 +362,7 @@ static safety_config tesla_init(uint16_t param) {
   }
   // we need to assume Autopark/Summon on startup since DI_state is a low freq msg.
   // this is so that we don't fault if starting while these systems are active
-  safety.tesla_autopark = true;
+  safety.tesla_summon = true;
 
   static const RxCheck tesla_model3_y_rx_checks[] = {
     TESLA_COMMON_RX_CHECKS
