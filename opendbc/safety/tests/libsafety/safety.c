@@ -416,8 +416,8 @@ void init_tests(void){
   SAFETY_SET(valid_steer_req_count, 0);
   SAFETY_SET(invalid_steer_req_count, 0);
 
-  // assumes autopark on safety mode init to avoid a fault. get rid of that for testing
-  SAFETY_SET(tesla_autopark, false);
+  // assumes summon on safety mode init to avoid a fault. get rid of that for testing
+  SAFETY_SET(tesla_summon, false);
 
   ignition_can_reset();
 
