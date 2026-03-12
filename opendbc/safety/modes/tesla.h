@@ -16,6 +16,7 @@
 #define TESLA_VEHICLE_BUS_ADDR_CHECK \
   {.msg = {{0x3DF, 1, 8, 2U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .ignore_frequency_check = true}, { 0 }, { 0 }}},    /* UI_status2 */ \
 
+#define TESLA_STEERING_DISENGAGE_TORQUE 500 // cNm
 
 static uint8_t tesla_get_counter(const CANPacket_t *msg) {
   // default: 0x257, 0x145, 0x286, 0x311
@@ -113,11 +114,14 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
     update_sample(&safety.angle_meas, angle_meas_new);
 
     const uint8_t hands_on_level = msg->data[4] >> 6;  // EPAS3S_handsOnLevel
+    const int torsion_bar_torque = from_offset(GET_BYTES_BE(msg, 2, 2) & 0x0FFFU, 2050);  // EPAS3S_torsionBarTorque in 0.01 Nm
     const uint8_t eac_status = msg->data[6] >> 5;  // EPAS3S_eacStatus
     const uint8_t eac_error_code = msg->data[2] >> 4;  // EPAS3S_eacErrorCode
 
-    // Disengage on normal user override, or if high angle rate fault from user overriding extremely quickly
-    safety.steering_disengage = (hands_on_level >= 3U) || ((eac_status == 0U) && (eac_error_code == 9U));
+    // Disengage on user override, or if high angle rate fault from user overriding extremely quickly
+    safety.steering_disengage = (hands_on_level >= 3U) ||
+                                safety_max_limit_check(torsion_bar_torque, TESLA_STEERING_DISENGAGE_TORQUE, -TESLA_STEERING_DISENGAGE_TORQUE) ||
+                                ((eac_status == 0U) && (eac_error_code == 9U));
   }
 
   if (msg_matches(msg, 0x3DFU, 1U)) {
