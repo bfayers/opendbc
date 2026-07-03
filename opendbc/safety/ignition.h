@@ -22,6 +22,11 @@ uint32_t ignition_can_cnt = 0U;
 // previous message counter per ignition message, IGNITION_NO_COUNTER if none was seen yet
 static uint8_t prev_counter_rivian = IGNITION_NO_COUNTER;
 static uint8_t prev_counter_tesla = IGNITION_NO_COUNTER;
+static uint8_t prev_counter_tesla_gear = IGNITION_NO_COUNTER;
+static uint8_t prev_counter_tesla_ui = IGNITION_NO_COUNTER;
+static int tesla_gear = -1;
+static bool tesla_seatbelt_latched = false;
+static bool tesla_door_open = false;
 static uint8_t prev_counter_vw_meb = IGNITION_NO_COUNTER;
 static uint8_t prev_counter_psa[3] = {IGNITION_NO_COUNTER, IGNITION_NO_COUNTER, IGNITION_NO_COUNTER};
 
@@ -30,6 +35,11 @@ void ignition_can_reset(void) {
   ignition_can_cnt = 0U;
   prev_counter_rivian = IGNITION_NO_COUNTER;
   prev_counter_tesla = IGNITION_NO_COUNTER;
+  prev_counter_tesla_gear = IGNITION_NO_COUNTER;
+  prev_counter_tesla_ui = IGNITION_NO_COUNTER;
+  tesla_gear = -1;
+  tesla_seatbelt_latched = false;
+  tesla_door_open = false;
   prev_counter_vw_meb = IGNITION_NO_COUNTER;
   for (int i = 0; i < 3; i++) {
     prev_counter_psa[i] = IGNITION_NO_COUNTER;
@@ -37,6 +47,7 @@ void ignition_can_reset(void) {
 }
 
 void ignition_can_hook(const CANPacket_t *msg) {
+
   // GM exception
   if (msg_matches(msg, 0x1F1U, 0U, 8U)) {
     // SystemPowerMode (2=Run, 3=Crank Request)
@@ -57,7 +68,7 @@ void ignition_can_hook(const CANPacket_t *msg) {
     prev_counter_rivian = counter;
   }
 
-  // Tesla Model 3/Y exception
+  // Tesla Model 3/Y exception - wake while LV power state is active
   if (msg_matches(msg, 0x221U, 0U, 8U)) {
     // 0x221 overlaps with Rivian which has random data on byte 0
     uint8_t counter = msg->data[6] >> 4;
@@ -65,10 +76,36 @@ void ignition_can_hook(const CANPacket_t *msg) {
     if ((prev_counter_tesla != IGNITION_NO_COUNTER) && (counter == ((prev_counter_tesla + 1U) % 16U))) {
       // VCFRONT_LVPowerState->VCFRONT_vehiclePowerState
       uint8_t power_state = (msg->data[0] >> 5U) & 0x3U;
-      ignition_can = power_state == 0x3U;  // VEHICLE_POWER_STATE_DRIVE=3
-      ignition_can_cnt = 0U;
+      (void)power_state;
     }
     prev_counter_tesla = counter;
+  }
+
+  // Tesla Model 3/Y exception - drive gears -> ignition
+  if (msg_matches(msg, 0x118U, 0U, 8U)) {
+    uint8_t counter = msg->data[1] & 0x0FU;
+
+    if ((prev_counter_tesla_gear != IGNITION_NO_COUNTER) && (counter == ((prev_counter_tesla_gear + 1U) % 16U))) {
+      tesla_gear = (msg->data[2] >> 5) & 0x7;
+      if ((tesla_gear == 2) || (tesla_gear == 3) || (tesla_gear == 4)) {
+        ignition_can = true;
+      }
+      if ((tesla_gear == 1) && (!tesla_seatbelt_latched || tesla_door_open)) {
+        ignition_can = false;
+      }
+      ignition_can_cnt = 0U;
+    }
+    prev_counter_tesla_gear = counter;
+  }
+
+  if (msg_matches(msg, 0x311U, 0U, 7U)) {
+    uint8_t counter = msg->data[1] & 0x0FU;
+
+    if ((prev_counter_tesla_ui != IGNITION_NO_COUNTER) && (counter == ((prev_counter_tesla_ui + 1U) % 16U))) {
+      tesla_seatbelt_latched = ((msg->data[1] >> 5U) & 0x1U) != 0U;  // UI_warning->buckleStatus
+      tesla_door_open = ((msg->data[3] >> 4U) & 0x1U) != 0U;  // UI_warning->anyDoorOpen
+    }
+    prev_counter_tesla_ui = counter;
   }
 
   // Mazda exception
