@@ -11,6 +11,9 @@
   {.msg = {{0x370, 0, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* EPAS3S_sysStatus (steering angle) */            \
   {.msg = {{0x145, 0, 8, 50U, .max_counter = 15U}, { 0 }, { 0 }}},                                /* ESP_status (brakes) */                          \
   {.msg = {{0x286, 0, 8, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   /* DI_state (acc state) */                         \
+
+/* not sent on HW4 gen2 */
+#define TESLA_UI_WARNING_RX_CHECK \
   {.msg = {{0x311, 0, 7, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   /* UI_warning (blinkers, buckle switch & doors) */ \
 
 #define TESLA_VEHICLE_BUS_ADDR_CHECK \
@@ -339,7 +342,8 @@ static safety_config tesla_init(uint16_t param) {
   const uint16_t TESLA_FLAG_FSD_14 = 2;
   safety_setup.tesla_fsd_14 = GET_FLAG(param, TESLA_FLAG_FSD_14);
 
-  SAFETY_UNUSED(param);
+  const uint16_t TESLA_FLAG_HW4_GEN2 = 4;
+  const bool tesla_hw4_gen2 = GET_FLAG(param, TESLA_FLAG_HW4_GEN2);
 #ifdef ALLOW_DEBUG
   const uint16_t TESLA_FLAG_LONGITUDINAL_CONTROL = 1;
   safety_setup.tesla_longitudinal = GET_FLAG(param, TESLA_FLAG_LONGITUDINAL_CONTROL);
@@ -367,11 +371,17 @@ static safety_config tesla_init(uint16_t param) {
 
   static const RxCheck tesla_model3_y_rx_checks[] = {
     TESLA_COMMON_RX_CHECKS
+    TESLA_UI_WARNING_RX_CHECK
   };
 
   static const RxCheck tesla_model3_y_vehicle_bus_rx_checks[] = {
     TESLA_COMMON_RX_CHECKS
+    TESLA_UI_WARNING_RX_CHECK
     TESLA_VEHICLE_BUS_ADDR_CHECK
+  };
+
+  static const RxCheck tesla_hw4_gen2_rx_checks[] = {
+    TESLA_COMMON_RX_CHECKS
   };
 
   safety_config ret;
@@ -381,7 +391,9 @@ static safety_config tesla_init(uint16_t param) {
     SET_TX_MSGS(TESLA_M3_Y_TX_MSGS, ret);
   }
 
-  if (tesla_has_vehicle_bus) {
+  if (tesla_hw4_gen2) {
+    SET_RX_CHECKS(tesla_hw4_gen2_rx_checks, ret);
+  } else if (tesla_has_vehicle_bus) {
     SET_RX_CHECKS(tesla_model3_y_vehicle_bus_rx_checks, ret);
   } else {
     SET_RX_CHECKS(tesla_model3_y_rx_checks, ret);
