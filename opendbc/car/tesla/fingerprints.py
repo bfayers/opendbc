@@ -61,6 +61,7 @@ FW_VERSIONS = {
       b'TeMYG4_Main_0.0.0 (87),Y4003.09.3',
       b'TeMYG4_Main_0.0.0 (92),Y4003.10.2',
       b'\x01\x0113\x04\x00\x01\x00\x00\x01\x01\x00\x00\x00\x00\x00\x00\xff\xff',
+      b'TeMYG4_Main_0.0.0 (78),Y4OC.E80.003.07.0',
     ],
   },
   CAR.TESLA_MODEL_X: {
