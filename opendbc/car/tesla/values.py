@@ -144,6 +144,10 @@ class CarControllerParams:
   JERK_RATE_UP = 1.0  # m/s^3 per second ramp rate (fixes gas override issue)
 
 
+# 2026+ Model Y, fit to the RCM yaw rate at 18-78 km/h steady state
+HW4_GEN2_STEER_RATIO = 14.0
+
+
 class TeslaSafetyFlags(IntFlag):
   LONG_CONTROL = 1
   FSD_14 = 2
