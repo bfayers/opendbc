@@ -5,16 +5,6 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarStateBase
 from opendbc.car.tesla.values import DBC, CANBUS, GEAR_MAP, STEER_DISENGAGE_THRESHOLD, STEER_THRESHOLD, TeslaFlags
 
-# VCLEFT/VCRIGHT_doorStatus latch values: 1 OPENED, 4 OPENING, 5 AJAR
-LATCH_OPEN = (1, 4, 5)
-DOOR_LATCHES = (
-  ("VCLEFT_doorStatus", "VCLEFT_frontLatchStatus"),
-  ("VCLEFT_doorStatus", "VCLEFT_rearLatchStatus"),
-  ("VCRIGHT_doorStatus", "VCRIGHT_frontLatchStatus"),
-  ("VCRIGHT_doorStatus", "VCRIGHT_rearLatchStatus"),
-  ("VCRIGHT_doorStatus", "VCRIGHT_trunkLatchStatus"),
-)
-
 
 from opendbc.sunnypilot.car.tesla.carstate_ext import CarStateExt
 
@@ -38,8 +28,6 @@ class CarState(CarStateBase, CarStateExt):
     self.prev_acc_state = 0
     self.das_control = None
     self.seatbelt_unlatched = True
-    self.door_open = False
-    self.door_bit_ignored = False
 
   def update_summon_state(self, summon_state: str, cruise_enabled: bool):
     summon_now = summon_state in ("ACTIVE", "COMPLETE", "SELFPARK_STARTED")
@@ -138,20 +126,14 @@ class CarState(CarStateBase, CarStateExt):
       # Yaw rate from the restraint control module, positive to the left
       ret.yawRate = cp_party.vl["RCM_inertial1"]["RCM_yawRate"]
 
-      # allDoorsClosed is really "autopark available": it also drops above ~37 km/h and stays down after stopping,
-      # so a drop while driving isn't a door. The latches below replace it when the VEHICLE bus is tapped
-      if cp_party.vl["VehicleStatus"]["allDoorsClosed"] == 1:
-        self.door_open = self.door_bit_ignored = False
-      elif not self.door_open and not self.door_bit_ignored:
-        self.door_bit_ignored = ret.vEgo > 5.
-        self.door_open = not self.door_bit_ignored
-      ret.doorOpen = self.door_open
+      # Doors and trunk
+      ret.doorOpen = cp_party.vl["VehicleState"]["anyDoorOpen"] == 1
 
       # Blindspot
       ret.leftBlindspot = cp_ap_party.vl["DAS_statusGen2"]["DAS_blindSpotRearLeft"] != 0
       ret.rightBlindspot = cp_ap_party.vl["DAS_statusGen2"]["DAS_blindSpotRearRight"] != 0
 
-      # Blinkers, seatbelt and doors, only available with the VEHICLE bus tapped
+      # Blinkers and seatbelt, only available with the VEHICLE bus tapped
       if self.CP.flags & TeslaFlags.HW4_GEN2_VEHICLE_BUS:
         cp_vehicle = can_parsers[Bus.adas]
         ret.leftBlinker = cp_vehicle.vl["VCFRONT_lighting"]["VCFRONT_indicatorLeftRequest"] != 0
@@ -160,9 +142,6 @@ class CarState(CarStateBase, CarStateExt):
         if cp_vehicle.vl["VCFRONT_vehicleStatus"]["VCFRONT_vehicleStatusIndex"] == 0:
           self.seatbelt_unlatched = cp_vehicle.vl["VCFRONT_vehicleStatus"]["VCFRONT_driverBuckleStatus"] != 1
         ret.seatbeltUnlatched = self.seatbelt_unlatched
-
-        # Doors and trunk from their latches, closing counts as closed (the latch is cinching)
-        ret.doorOpen = any(cp_vehicle.vl[msg][sig] in LATCH_OPEN for msg, sig in DOOR_LATCHES)
     else:
       # Doors
       ret.doorOpen = cp_party.vl["UI_warning"]["anyDoorOpen"] == 1
