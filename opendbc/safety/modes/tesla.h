@@ -11,6 +11,9 @@
   {.msg = {{0x370, 0, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* EPAS3S_sysStatus (steering angle) */            \
   {.msg = {{0x145, 0, 8, 50U, .max_counter = 15U}, { 0 }, { 0 }}},                                /* ESP_status (brakes) */                          \
   {.msg = {{0x286, 0, 8, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   /* DI_state (acc state) */                         \
+
+/* not sent on HW4 gen2 */
+#define TESLA_UI_WARNING_RX_CHECK \
   {.msg = {{0x311, 0, 7, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   /* UI_warning (blinkers, buckle switch & doors) */ \
 
 #define TESLA_VEHICLE_BUS_ADDR_CHECK \
@@ -209,6 +212,13 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
     .wheelbase = 2.89f,
   };
 
+  // NOTE: based off TESLA_MODEL_Y with HW4_GEN2_STEER_RATIO to match openpilot, the 2026+ Model Y
+  const AngleSteeringParams TESLA_HW4_GEN2_STEERING_PARAMS = {
+    .slip_factor = -0.0005803744645408156,  // calc_slip_factor(VM)
+    .steer_ratio = 14.,
+    .wheelbase = 2.89,
+  };
+
   const LongitudinalLimits TESLA_LONG_LIMITS = {
     .max_accel = 425,       // 2 m/s^2
     .min_accel = 288,       // -3.48 m/s^2
@@ -233,7 +243,8 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
     bool steer_control_enabled = (steer_control_type == (uint8_t)angle_ctrl_type) ||  // ANGLE_CONTROL
                                  (steer_control_type == (uint8_t)lkas_ctrl_type);     // LANE_KEEP_ASSIST
 
-    if (steer_angle_cmd_checks_vm(desired_angle, steer_control_enabled, TESLA_STEERING_LIMITS, TESLA_STEERING_PARAMS)) {
+    const AngleSteeringParams steering_params = safety_setup.tesla_hw4_gen2 ? TESLA_HW4_GEN2_STEERING_PARAMS : TESLA_STEERING_PARAMS;
+    if (steer_angle_cmd_checks_vm(desired_angle, steer_control_enabled, TESLA_STEERING_LIMITS, steering_params)) {
       violation = true;
     }
 
@@ -339,7 +350,8 @@ static safety_config tesla_init(uint16_t param) {
   const uint16_t TESLA_FLAG_FSD_14 = 2;
   safety_setup.tesla_fsd_14 = GET_FLAG(param, TESLA_FLAG_FSD_14);
 
-  SAFETY_UNUSED(param);
+  const uint16_t TESLA_FLAG_HW4_GEN2 = 4;
+  safety_setup.tesla_hw4_gen2 = GET_FLAG(param, TESLA_FLAG_HW4_GEN2);
 #ifdef ALLOW_DEBUG
   const uint16_t TESLA_FLAG_LONGITUDINAL_CONTROL = 1;
   safety_setup.tesla_longitudinal = GET_FLAG(param, TESLA_FLAG_LONGITUDINAL_CONTROL);
@@ -367,11 +379,17 @@ static safety_config tesla_init(uint16_t param) {
 
   static const RxCheck tesla_model3_y_rx_checks[] = {
     TESLA_COMMON_RX_CHECKS
+    TESLA_UI_WARNING_RX_CHECK
   };
 
   static const RxCheck tesla_model3_y_vehicle_bus_rx_checks[] = {
     TESLA_COMMON_RX_CHECKS
+    TESLA_UI_WARNING_RX_CHECK
     TESLA_VEHICLE_BUS_ADDR_CHECK
+  };
+
+  static const RxCheck tesla_hw4_gen2_rx_checks[] = {
+    TESLA_COMMON_RX_CHECKS
   };
 
   safety_config ret;
@@ -381,7 +399,9 @@ static safety_config tesla_init(uint16_t param) {
     SET_TX_MSGS(TESLA_M3_Y_TX_MSGS, ret);
   }
 
-  if (tesla_has_vehicle_bus) {
+  if (safety_setup.tesla_hw4_gen2) {
+    SET_RX_CHECKS(tesla_hw4_gen2_rx_checks, ret);
+  } else if (tesla_has_vehicle_bus) {
     SET_RX_CHECKS(tesla_model3_y_vehicle_bus_rx_checks, ret);
   } else {
     SET_RX_CHECKS(tesla_model3_y_rx_checks, ret);

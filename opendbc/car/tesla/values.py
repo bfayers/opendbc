@@ -42,6 +42,13 @@ class TeslaCarHW4ModelSXDocs(TeslaCarDocsHW4):
 
 
 @dataclass
+class TeslaCarDocsHW4Gen2(CarDocs):
+  package: str = "All"
+  car_parts: CarParts = field(default_factory=CarParts.common([CarHarness.tesla_c]))
+  footnotes: list[Enum] = field(default_factory=lambda: [Footnote.HW_TYPE, Footnote.SETUP])
+
+
+@dataclass
 class TeslaPlatformConfig(PlatformConfig):
   dbc_dict: DbcDict = field(default_factory=lambda: {Bus.party: 'tesla_model3_party', Bus.adas: 'tesla_model3_vehicle'})
 
@@ -60,6 +67,7 @@ class CAR(Platforms):
     [
       TeslaCarDocsHW3("Tesla Model Y (with HW3) 2020-24"),
       TeslaCarDocsHW4("Tesla Model Y (with HW4) 2023-25"),
+      TeslaCarDocsHW4Gen2("Tesla Model Y (with HW4) 2026"),
     ],
     CarSpecs(wheelbase=2.890, steerRatio=12.0),
     {Bus.party: 'tesla_model3_party', Bus.radar: 'tesla_radar_continental_generated', Bus.adas: 'tesla_model3_vehicle'},
@@ -71,13 +79,20 @@ class CAR(Platforms):
 
 
 FW_QUERY_CONFIG = FwQueryConfig(
-  fw_version_regex=br".+,[EYX]\d?[A-Z]*\d{3}\.\d+(?:\.\d+)?",
+  # ASCII version string (DID 0xF195, HW3/HW4), or binary application software id (DID 0xF181, HW4 gen2)
+  fw_version_regex=br"(?:.+,[EYX]\d?[A-Z]*\d{3}\.\d+(?:\.\d+)?|\x01\x01[\x00-\xff]{17})",
   requests=[
     Request(
       [StdQueries.TESTER_PRESENT_REQUEST, StdQueries.SUPPLIER_SOFTWARE_VERSION_REQUEST],
       [StdQueries.TESTER_PRESENT_RESPONSE, StdQueries.SUPPLIER_SOFTWARE_VERSION_RESPONSE],
       bus=0,
-    )
+    ),
+    # HW4 gen2 (2026+ Model Y) EPS doesn't respond to 0xF195
+    Request(
+      [StdQueries.TESTER_PRESENT_REQUEST, StdQueries.UDS_VERSION_REQUEST],
+      [StdQueries.TESTER_PRESENT_RESPONSE, StdQueries.UDS_VERSION_RESPONSE],
+      bus=0,
+    ),
   ]
 )
 
@@ -129,9 +144,14 @@ class CarControllerParams:
   JERK_RATE_UP = 1.0  # m/s^3 per second ramp rate (fixes gas override issue)
 
 
+# 2026+ Model Y, fit to the RCM yaw rate at 18-78 km/h steady state
+HW4_GEN2_STEER_RATIO = 14.0
+
+
 class TeslaSafetyFlags(IntFlag):
   LONG_CONTROL = 1
   FSD_14 = 2
+  HW4_GEN2 = 4
 
   # deprecated flags
   DAS_STEERING_3_BIT_DEPRECATED = 2
@@ -141,6 +161,10 @@ class TeslaFlags(IntFlag):
   LONG_CONTROL = 1
   FSD_14 = 2
   MISSING_DAS_SETTINGS = 4
+  # 2026+ Model Y (Juniper): DAS_status moved from 0x39b to 0x399 and UI_warning (0x311) is gone
+  HW4_GEN2 = 8
+  # blinkers and the seatbelt buckle are only on the VEHICLE bus, which needs its CAN lines tapped
+  HW4_GEN2_VEHICLE_BUS = 16
 
   # deprecated flags
   # old 2-bit FW is now dashcammed
